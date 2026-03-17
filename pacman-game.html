@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>吃豆人小游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #000;
+            color: #fff;
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #FFD700;
+            margin-bottom: 20px;
+            font-size: 2.5em;
+            text-shadow: 0 0 10px #FFD700;
+        }
+
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 600px;
+            margin-bottom: 10px;
+            font-size: 1.2em;
+        }
+
+        .score {
+            color: #00FF00;
+        }
+
+        .lives {
+            color: #FF0000;
+        }
+
+        #gameCanvas {
+            border: 4px solid #00BFFF;
+            box-shadow: 0 0 20px #00BFFF;
+            border-radius: 10px;
+        }
+
+        .controls {
+            margin-top: 20px;
+            text-align: center;
+        }
+
+        .btn {
+            background: #FFD700;
+            color: #000;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.1em;
+            cursor: pointer;
+            border-radius: 5px;
+            margin: 5px;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+
+        .btn:hover {
+            background: #FFA500;
+            transform: scale(1.05);
+        }
+
+        .instructions {
+            margin-top: 20px;
+            text-align: center;
+            color: #AAA;
+            font-size: 0.9em;
+        }
+
+        .instructions p {
+            margin: 5px 0;
+        }
+
+        #gameOver {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            border: 3px solid #FFD700;
+            box-shadow: 0 0 30px #FFD700;
+            z-index: 1000;
+        }
+
+        #gameOver h2 {
+            color: #FFD700;
+            font-size: 2.5em;
+            margin-bottom: 20px;
+        }
+
+        #gameOver p {
+            font-size: 1.3em;
+            margin: 10px 0;
+        }
+
+        @media (max-width: 700px) {
+            #gameCanvas {
+                width: 100%;
+                max-width: 500px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <h1>🎮 吃豆人小游戏</h1>
+
+    <div class="game-info">
+        <div class="score">得分: <span id="score">0</span></div>
+        <div class="lives">生命: <span id="lives">3</span></div>
+    </div>
+
+    <canvas id="gameCanvas" width="560" height="620"></canvas>
+
+    <div class="controls">
+        <button class="btn" onclick="startGame()">开始游戏</button>
+        <button class="btn" onclick="pauseGame()">暂停</button>
+    </div>
+
+    <div class="instructions">
+        <p>🎯 使用方向键 ↑ ↓ ← → 或 WASD 控制移动</p>
+        <p>🍬 吃掉所有豆子得分，躲避幽灵！</p>
+        <p>⚡ 吃到能量豆可以吃掉幽灵！</p>
+    </div>
+
+    <div id="gameOver">
+        <h2>游戏结束</h2>
+        <p>最终得分: <span id="finalScore">0</span></p>
+        <button class="btn" onclick="restartGame()">再玩一次</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 游戏配置
+        const TILE_SIZE = 20;
+        const COLS = 28;
+        const ROWS = 31;
+        
+        // 游戏状态
+        let score = 0;
+        let lives = 3;
+        let gameRunning = false;
+        let gamePaused = false;
+        let animationId = null;
+        
+        // 地图 (0=空, 1=墙, 2=豆子, 3=能量豆)
+        const maze = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,1,1,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,3,1,1,1,1,2,1,1,1,1,1,2,1,1,2,1,1,1,1,1,2,1,1,1,1,3,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,2,1,1,1,1,2,1,1,2,1,1,1,1,1,1,1,1,2,1,1,2,1,1,1,1,2,1],
+            [1,2,2,2,2,2,2,1,1,2,2,2,2,1,1,2,2,2,2,1,1,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,2,1,1,1,1,1,0,1,1,0,1,1,1,1,1,2,1,1,1,1,1,1],
+            [0,0,0,0,0,1,2,1,1,1,1,1,0,1,1,0,1,1,1,1,1,2,1,0,0,0,0,0],
+            [1,1,1,1,1,1,2,1,1,0,0,0,0,0,0,0,0,0,0,1,1,2,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,0,0,0,1,1,1,0,0,1,1,1,0,0,0,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,2,1,1,0,1,0,0,0,0,0,0,1,0,1,1,2,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,1,1,0,1,0,0,0,0,0,0,1,0,1,1,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,2,1,1,0,1,0,0,0,0,0,0,1,0,1,1,2,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,0,0,0,1,0,0,0,0,0,0,1,0,0,0,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,2,1,1,0,1,1,1,1,1,1,1,1,0,1,1,2,1,1,1,1,1,1],
+            [0,0,0,0,0,1,2,1,1,0,0,0,0,1,1,0,0,0,0,1,1,2,1,0,0,0,0,0],
+            [1,1,1,1,1,1,2,1,1,0,1,1,1,1,1,1,1,1,0,1,1,2,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,1,1,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,2,1,1,1,1,2,1,1,1,1,1,2,1,1,2,1,1,1,1,1,2,1,1,1,1,2,1],
+            [1,2,2,2,2,2,2,1,1,2,2,2,2,0,0,2,2,2,2,1,1,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,2,1,1,2,1,1,1,1,1,1,1,1,2,1,1,2,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,1,1,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,2,1,1,1,1,1,2,1,1,2,1,1,1,1,1,2,1,1,1,1,1,1],
+            [1,3,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,3,1],
+            [1,1,1,1,1,1,2,1,1,1,1,1,2,1,1,2,1,1,1,1,1,2,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,1,1,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,2,1,1,1,1,1,2,1,1,2,1,1,1,1,1,2,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,1,1,2,2,2,2,0,0,2,2,2,2,1,1,2,2,2,2,2,2,1],
+            [1,2,1,1,1,1,2,1,1,2,1,1,1,1,1,1,1,1,2,1,1,2,1,1,1,1,2,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,1,1,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+        
+        // 玩家（吃豆人）
+        let pacman = {
+            x: 14,
+            y: 23,
+            direction: 'left',
+            nextDirection: 'left',
+            mouthOpen: true
+        };
+        
+        // 幽灵
+        const ghosts = [
+            { x: 13, y: 14, color: '#FF0000', direction: 'up', scared: false },
+            { x: 14, y: 14, color: '#FFB8FF', direction: 'down', scared: false },
+            { x: 13, y: 13, color: '#00FFFF', direction: 'left', scared: false },
+            { x: 14, y: 13, color: '#FFB852', direction: 'right', scared: false }
+        ];
+        
+        // 能量豆计时器
+        let powerMode = false;
+        let powerModeTimer = null;
+        
+        // 游戏循环
+        let lastTime = 0;
+        let pacmanMoveInterval = 150;
+        let ghostMoveInterval = 200;
+        let lastPacmanMove = 0;
+        let lastGhostMove = 0;
+        
+        // 绘制迷宫
+        function drawMaze() {
+            for (let row = 0; row < ROWS; row++) {
+                for (let col = 0; col < COLS; col++) {
+                    const tile = maze[row][col];
+                    const x = col * TILE_SIZE;
+                    const y = row * TILE_SIZE;
+                    
+                    if (tile === 1) {
+                        ctx.fillStyle = '#1a1aff';
+                        ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                        ctx.strokeStyle = '#000080';
+                        ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+                    } else if (tile === 2) {
+                        ctx.fillStyle = '#FFB8AE';
+                        ctx.beginPath();
+                        ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 3, 0, Math.PI * 2);
+                        ctx.fill();
+                    } else if (tile === 3) {
+                        ctx.fillStyle = '#FFB8AE';
+                        ctx.beginPath();
+                        ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 6, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+        }
+        
+        // 绘制吃豆人
+        function drawPacman() {
+            const x = pacman.x * TILE_SIZE;
+            const y = pacman.y * TILE_SIZE;
+            const centerX = x + TILE_SIZE / 2;
+            const centerY = y + TILE_SIZE / 2;
+            
+            ctx.fillStyle = '#FFFF00';
+            ctx.beginPath();
+            
+            let startAngle, endAngle;
+            const mouthAngle = pacman.mouthOpen ? 0.2 : 0.05;
+            
+            switch (pacman.direction) {
+                case 'right':
+                    startAngle = mouthAngle;
+                    endAngle = Math.PI * 2 - mouthAngle;
+                    break;
+                case 'left':
+                    startAngle = Math.PI + mouthAngle;
+                    endAngle = Math.PI - mouthAngle;
+                    break;
+                case 'up':
+                    startAngle = -Math.PI / 2 + mouthAngle;
+                    endAngle = -Math.PI / 2 - mouthAngle + Math.PI * 2;
+                    break;
+                case 'down':
+                    startAngle = Math.PI / 2 + mouthAngle;
+                    endAngle = Math.PI / 2 - mouthAngle;
+                    break;
+            }
+            
+            ctx.arc(centerX, centerY, TILE_SIZE / 2 - 2, startAngle, endAngle);
+            ctx.lineTo(centerX, centerY);
+            ctx.fill();
+        }
+        
+        // 绘制幽灵
+        function drawGhosts() {
+            ghosts.forEach(ghost => {
+                const x = ghost.x * TILE_SIZE;
+                const y = ghost.y * TILE_SIZE;
+                const centerX = x + TILE_SIZE / 2;
+                
+                ctx.fillStyle = ghost.scared ? '#0000FF' : ghost.color;
+                
+                // 绘制幽灵身体
+                ctx.beginPath();
+                ctx.arc(centerX, y + TILE_SIZE / 2 - 2, TILE_SIZE / 2 - 2, Math.PI, 0);
+                ctx.lineTo(x + TILE_SIZE - 2, y + TILE_SIZE - 2);
+                
+                // 绘制波浪底部
+                for (let i = 0; i < 3; i++) {
+                    ctx.quadraticCurveTo(
+                        x + TILE_SIZE / 2 + (i - 1) * (TILE_SIZE / 3),
+                        y + TILE_SIZE + 2,
+                        x + TILE_SIZE / 2 + (i - 0.5) * (TILE_SIZE / 3),
+                        y + TILE_SIZE - 2
+                    );
+                }
+                
+                ctx.lineTo(x + 2, y + TILE_SIZE / 2 - 2);
+                ctx.fill();
+                
+                // 绘制眼睛
+                if (!ghost.scared) {
+                    ctx.fillStyle = '#FFF';
+                    ctx.beginPath();
+                    ctx.arc(centerX - 4, y + TILE_SIZE / 2 - 4, 4, 0, Math.PI * 2);
+                    ctx.arc(centerX + 4, y + TILE_SIZE / 2 - 4, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.fillStyle = '#000';
+                    ctx.beginPath();
+                    ctx.arc(centerX - 3, y + TILE_SIZE / 2 - 4, 2, 0, Math.PI * 2);
+                    ctx.arc(centerX + 5, y + TILE_SIZE / 2 - 4, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    ctx.fillStyle = '#FFF';
+                    ctx.beginPath();
+                    ctx.arc(centerX - 3, y + TILE_SIZE / 2 - 4, 3, 0, Math.PI * 2);
+                    ctx.arc(centerX + 3, y + TILE_SIZE / 2 - 4, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            });
+        }
+        
+        // 移动吃豆人
+        function movePacman() {
+            let newX = pacman.x;
+            let newY = pacman.y;
+            
+            // 尝试使用下一个方向
+            switch (pacman.nextDirection) {
+                case 'up':
+                    if (maze[pacman.y - 1][pacman.x] !== 1) {
+                        pacman.direction = pacman.nextDirection;
+                    }
+                    break;
+                case 'down':
+                    if (maze[pacman.y + 1][pacman.x] !== 1) {
+                        pacman.direction = pacman.nextDirection;
+                    }
+                    break;
+                case 'left':
+                    if (maze[pacman.y][pacman.x - 1] !== 1) {
+                        pacman.direction = pacman.nextDirection;
+                    }
+                    break;
+                case 'right':
+                    if (maze[pacman.y][pacman.x + 1] !== 1) {
+                        pacman.direction = pacman.nextDirection;
+                    }
+                    break;
+            }
+            
+            // 使用当前方向移动
+            switch (pacman.direction) {
+                case 'up':
+                    newY--;
+                    break;
+                case 'down':
+                    newY++;
+                    break;
+                case 'left':
+                    newX--;
+                    break;
+                case 'right':
+                    newX++;
+                    break;
+            }
+            
+            // 检查是否可以移动
+            if (newY >= 0 && newY < ROWS && newX >= 0 && newX < COLS && maze[newY][newX] !== 1) {
+                pacman.x = newX;
+                pacman.y = newY;
+                
+                // 吃豆子
+                if (maze[newY][newX] === 2) {
+                    maze[newY][newX] = 0;
+                    score += 10;
+                    updateScore();
+                } else if (maze[newY][newX] === 3) {
+                    maze[newY][newX] = 0;
+                    score += 50;
+                    updateScore();
+                    activatePowerMode();
+                }
+                
+                // 检查是否吃完所有豆子
+                if (checkWin()) {
+                    gameOver(true);
+                }
+            }
+            
+            // 嘴巴动画
+            pacman.mouthOpen = !pacman.mouthOpen;
+        }
+        
+        // 移动幽灵
+        function moveGhosts() {
+            ghosts.forEach(ghost => {
+                const directions = ['up', 'down', 'left', 'right'];
+                const validDirections = directions.filter(dir => {
+                    let newX = ghost.x;
+                    let newY = ghost.y;
+                    
+                    switch (dir) {
+                        case 'up': newY--; break;
+                        case 'down': newY++; break;
+                        case 'left': newX--; break;
+                        case 'right': newX++; break;
+                    }
+                    
+                    return newY >= 0 && newY < ROWS && newX >= 0 && newX < COLS && 
+                           maze[newY][newX] !== 1;
+                });
+                
+                if (validDirections.length > 0) {
+                    // 随机选择一个方向，但倾向于朝向吃豆人
+                    if (Math.random() < 0.7 && !ghost.scared) {
+                        // 追逐模式
+                        let bestDir = validDirections[0];
+                        let bestDist = Infinity;
+                        
+                        validDirections.forEach(dir => {
+                            let newX = ghost.x;
+                            let newY = ghost.y;
+                            
+                            switch (dir) {
+                                case 'up': newY--; break;
+                                case 'down': newY++; break;
+                                case 'left': newX--; break;
+                                case 'right': newX++; break;
+                            }
+                            
+                            const dist = Math.abs(newX - pacman.x) + Math.abs(newY - pacman.y);
+                            if (dist < bestDist) {
+                                bestDist = dist;
+                                bestDir = dir;
+                            }
+                        });
+                        
+                        ghost.direction = bestDir;
+                    } else if (ghost.scared) {
+                        // 逃跑模式
+                        let bestDir = validDirections[0];
+                        let bestDist = -Infinity;
+                        
+                        validDirections.forEach(dir => {
+                            let newX = ghost.x;
+                            let newY = ghost.y;
+                            
+                            switch (dir) {
+                                case 'up': newY--; break;
+                                case 'down': newY++; break;
+                                case 'left': newX--; break;
+                                case 'right': newX++; break;
+                            }
+                            
+                            const dist = Math.abs(newX - pacman.x) + Math.abs(newY - pacman.y);
+                            if (dist > bestDist) {
+                                bestDist = dist;
+                                bestDir = dir;
+                            }
+                        });
+                        
+                        ghost.direction = bestDir;
+                    } else {
+                        // 随机移动
+                        ghost.direction = validDirections[Math.floor(Math.random() * validDirections.length)];
+                    }
+                    
+                    // 执行移动
+                    switch (ghost.direction) {
+                        case 'up': ghost.y--; break;
+                        case 'down': ghost.y++; break;
+                        case 'left': ghost.x--; break;
+                        case 'right': ghost.x++; break;
+                    }
+                }
+            });
+        }
+        
+        // 激活能量模式
+        function activatePowerMode() {
+            powerMode = true;
+            ghosts.forEach(ghost => ghost.scared = true);
+            
+            if (powerModeTimer) {
+                clearTimeout(powerModeTimer);
+            }
+            
+            powerModeTimer = setTimeout(() => {
+                powerMode = false;
+                ghosts.forEach(ghost => ghost.scared = false);
+            }, 7000);
+        }
+        
+        // 检查碰撞
+        function checkCollision() {
+            ghosts.forEach(ghost => {
+                if (ghost.x === pacman.x && ghost.y === pacman.y) {
+                    if (ghost.scared) {
+                        // 吃掉幽灵
+                        ghost.x = 14;
+                        ghost.y = 14;
+                        ghost.scared = false;
+                        score += 200;
+                        updateScore();
+                    } else {
+                        // 被幽灵抓住
+                        lives--;
+                        updateLives();
+                        
+                        if (lives <= 0) {
+                            gameOver(false);
+                        } else {
+                            resetPositions();
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 重置位置
+        function resetPositions() {
+            pacman.x = 14;
+            pacman.y = 23;
+            pacman.direction = 'left';
+            pacman.nextDirection = 'left';
+            
+            ghosts.forEach((ghost, index) => {
+                ghost.x = 13 + (index % 2);
+                ghost.y = 13 + Math.floor(index / 2);
+            });
+        }
+        
+        // 检查胜利
+        function checkWin() {
+            for (let row = 0; row < ROWS; row++) {
+                for (let col = 0; col < COLS; col++) {
+                    if (maze[row][col] === 2 || maze[row][col] === 3) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+        
+        // 游戏结束
+        function gameOver(won) {
+            gameRunning = false;
+            cancelAnimationFrame(animationId);
+            
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('gameOver').style.display = 'block';
+            
+            if (won) {
+                document.querySelector('#gameOver h2').textContent = '🎉 恭喜通关！';
+            } else {
+                document.querySelector('#gameOver h2').textContent = '💀 游戏结束';
+            }
+        }
+        
+        // 更新分数
+        function updateScore() {
+            document.getElementById('score').textContent = score;
+        }
+        
+        // 更新生命
+        function updateLives() {
+            document.getElementById('lives').textContent = lives;
+        }
+        
+        // 游戏循环
+        function gameLoop(timestamp) {
+            if (!gameRunning || gamePaused) return;
+            
+            if (!lastTime) lastTime = timestamp;
+            const deltaTime = timestamp - lastTime;
+            
+            // 吃豆人移动
+            if (timestamp - lastPacmanMove > pacmanMoveInterval) {
+                movePacman();
+                lastPacmanMove = timestamp;
+            }
+            
+            // 幽灵移动
+            if (timestamp - lastGhostMove > ghostMoveInterval) {
+                moveGhosts();
+                lastGhostMove = timestamp;
+            }
+            
+            // 检查碰撞
+            checkCollision();
+            
+            // 绘制
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            drawMaze();
+            drawPacman();
+            drawGhosts();
+            
+            animationId = requestAnimationFrame(gameLoop);
+        }
+        
+        // 开始游戏
+        function startGame() {
+            if (gameRunning && !gamePaused) return;
+            
+            if (gamePaused) {
+                gamePaused = false;
+                lastTime = 0;
+                animationId = requestAnimationFrame(gameLoop);
+                return;
+            }
+            
+            // 初始化游戏
+            score = 0;
+            lives = 3;
+            gameRunning = true;
+            gamePaused = false;
+            powerMode = false;
+            
+            updateScore();
+            updateLives();
+            
+            document.getElementById('gameOver').style.display = 'none';
+            
+            resetPositions();
+            lastTime = 0;
+            lastPacmanMove = 0;
+            lastGhostMove = 0;
+            
+            animationId = requestAnimationFrame(gameLoop);
+        }
+        
+        // 暂停游戏
+        function pauseGame() {
+            if (!gameRunning) return;
+            
+            gamePaused = !gamePaused;
+            
+            if (!gamePaused) {
+                lastTime = 0;
+                animationId = requestAnimationFrame(gameLoop);
+            }
+        }
+        
+        // 重新开始
+        function restartGame() {
+            document.getElementById('gameOver').style.display = 'none';
+            startGame();
+        }
+        
+        // 键盘控制
+        document.addEventListener('keydown', (e) => {
+            switch (e.key) {
+                case 'ArrowUp':
+                case 'w':
+                case 'W':
+                    pacman.nextDirection = 'up';
+                    e.preventDefault();
+                    break;
+                case 'ArrowDown':
+                case 's':
+                case 'S':
+                    pacman.nextDirection = 'down';
+                    e.preventDefault();
+                    break;
+                case 'ArrowLeft':
+                case 'a':
+                case 'A':
+                    pacman.nextDirection = 'left';
+                    e.preventDefault();
+                    break;
+                case 'ArrowRight':
+                case 'd':
+                case 'D':
+                    pacman.nextDirection = 'right';
+                    e.preventDefault();
+                    break;
+                case ' ':
+                    pauseGame();
+                    e.preventDefault();
+                    break;
+            }
+        });
+        
+        // 初始绘制
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawMaze();
+        drawPacman();
+        drawGhosts();
+    </script>
+</body>
+</html>
